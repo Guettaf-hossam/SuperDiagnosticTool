@@ -62,6 +62,10 @@ Name: "{autodesktop}\Super Diagnostic Tool"; Filename: "{app}\SuperDiagnosticToo
 [Run]
 Filename: "{app}\SuperDiagnosticTool.exe"; Description: "Launch Super Diagnostic Tool"; Flags: postinstall nowait skipifsilent shellexec unchecked
 
+[InstallDelete]
+; Clean stale PyInstaller _internal binaries from prior versions on in-place upgrade
+Type: filesandordirs; Name: "{app}\_internal"
+
 [UninstallDelete]
-; Remove installed application directory contents; keep user reports in %LOCALAPPDATA%\SuperDiagnosticTool\AI_Reports
+; Remove installed application directory contents; preserve user data in %LOCALAPPDATA%\SuperDiagnosticTool\AI_Reports and %LOCALAPPDATA%\SuperDiagnosticTool\logs
 Type: filesandordirs; Name: "{app}"

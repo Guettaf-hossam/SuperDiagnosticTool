@@ -1,18 +1,13 @@
-"""Safety module for SuperDiagnosticTool — multi-layer script validation and monitored execution."""
+"""Safety module for SuperDiagnosticTool (Track B v1.1.0)."""
 
-from .restore_point import RestorePointManager
-from .validator import ScriptValidator, CriticalPathInterceptor
-from .sandbox import SandboxExecutor
-from .dry_run import DryRunSimulator
-from .enhanced_monitoring import EnhancedMonitoring
-from .knowledge_base import KnowledgeBase
+from .advisory_guard import DEFAULT_MANUAL_COMMAND_BANNER, annotate_advisory_step
+from .audit import AuditLogger
+from .restore_point import RestorePointManager, RestorePointOutcome
 
 __all__ = [
-    'RestorePointManager',
-    'ScriptValidator',
-    'CriticalPathInterceptor',
-    'SandboxExecutor',
-    'DryRunSimulator',
-    'EnhancedMonitoring',
-    'KnowledgeBase',
+    "AuditLogger",
+    "DEFAULT_MANUAL_COMMAND_BANNER",
+    "RestorePointManager",
+    "RestorePointOutcome",
+    "annotate_advisory_step",
 ]

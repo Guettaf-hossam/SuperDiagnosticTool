@@ -7,6 +7,7 @@ Separates:
   avoiding Program Files permission errors, OneDrive sync locks, and Defender
   Controlled Folder Access.
 - reports_dir(): Writable diagnostic reports/scripts directory under user_data_dir().
+- logs_dir(): Writable structured log and audit directory under user_data_dir().
 """
 
 import os
@@ -57,6 +58,19 @@ def user_data_dir(create: bool = False) -> str:
 def reports_dir(create: bool = True) -> str:
     """Return the writable AI_Reports directory under user_data_dir()."""
     path = os.path.join(user_data_dir(create=create), "AI_Reports")
+    if create:
+        os.makedirs(path, exist_ok=True)
+    return path
+
+
+def logs_dir(create: bool = False) -> str:
+    """Return the writable logs directory under user_data_dir().
+
+    Defaults to ``create=False`` so importing modules never creates
+    directories under ``%LOCALAPPDATA%``; callers pass ``create=True``
+    lazily on first write.
+    """
+    path = os.path.join(user_data_dir(create=create), "logs")
     if create:
         os.makedirs(path, exist_ok=True)
     return path

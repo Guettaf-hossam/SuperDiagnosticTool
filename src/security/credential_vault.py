@@ -71,11 +71,20 @@ class CredentialVault:
             return False
 
     @staticmethod
+    def is_valid_api_key(api_key: Optional[str]) -> bool:
+        """Check basic structural validity for a Gemini API key."""
+        if not api_key:
+            return False
+        clean_key = api_key.strip()
+        return clean_key.startswith("AIza") and len(clean_key) >= 35
+
+    @staticmethod
     def migrate_from_file(key_file_path: str) -> bool:
         """One-time migration from legacy plaintext key file to DPAPI vault.
 
-        Reads the key from the file, stores it in the credential manager,
-        then securely removes the plaintext file.
+        Validates the legacy key before storing, refuses to overwrite an
+        already-valid key in the OS credential store, and warns loudly if the
+        plaintext legacy file cannot be removed after migration.
 
         Args:
             key_file_path: Absolute path to the legacy ``gemini.key`` file.
@@ -86,6 +95,13 @@ class CredentialVault:
         if not os.path.isfile(key_file_path):
             return False
 
+        existing = CredentialVault.retrieve()
+        if CredentialVault.is_valid_api_key(existing):
+            logger.warning(
+                "Skipping legacy key migration because a valid key already exists in CredentialVault."
+            )
+            return False
+
         try:
             with open(key_file_path, "r", encoding="utf-8") as fh:
                 legacy_key = fh.read().strip()
@@ -93,7 +109,8 @@ class CredentialVault:
             logger.warning("Could not read legacy key file: %s", exc)
             return False
 
-        if not legacy_key:
+        if not CredentialVault.is_valid_api_key(legacy_key):
+            logger.warning("Legacy key file contains an invalid API key; skipping migration.")
             return False
 
         if not CredentialVault.store(legacy_key):
@@ -103,6 +120,10 @@ class CredentialVault:
             os.remove(key_file_path)
             logger.info("Legacy key file removed after migration.")
         except OSError as exc:
-            logger.warning("Could not remove legacy key file: %s", exc)
+            logger.warning(
+                "SECURITY WARNING: Could not remove plaintext legacy key file %s after migration: %s",
+                key_file_path,
+                exc,
+            )
 
         return True

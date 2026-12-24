@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>AI-Powered Windows Diagnostic &amp; Remediation Tool</strong>
+  <strong>AI-Assisted Windows Diagnostic &amp; Safe Remediation Tool</strong>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
   <a href="https://github.com/Guettaf-hossam/SuperDiagnosticTool/stargazers"><img src="https://img.shields.io/github/stars/Guettaf-hossam/SuperDiagnosticTool?style=flat-square" alt="Stars"></a>
 </p>
 
-SuperDiagnosticTool collects real-time hardware telemetry, sends it to the Google Gemini API for analysis, and generates PowerShell remediation scripts to address detected issues. It includes multiple validation layers that a generated script must pass before the user is prompted to execute it.
+SuperDiagnosticTool collects Windows system telemetry using native Python (`psutil`, `winreg`, `socket`) plus at most one batched PowerShell 5.1 call, evaluates 6 deterministic local rules, and optionally sends PII-pseudonymized, secret-scrubbed telemetry to Google Gemini (`google-genai`) for structured JSON analysis. Automated repairs are restricted to a pre-audited 8-action registry — Gemini cannot author or execute arbitrary PowerShell scripts.
 
 ---
 
@@ -30,54 +30,31 @@ SuperDiagnosticTool collects real-time hardware telemetry, sends it to the Googl
 
 ## Key Features
 
-### Universal Hardware Support
-- **Dynamic Scaling:** Automatically adapts to any CPU configuration (1-128+ cores)
-- **Hardware-Agnostic Logic:** Works on legacy systems (Intel Pentium) through high-end workstations (AMD Threadripper, Intel Xeon)
-- **Graceful Fallbacks:** Safe handling of unsupported hardware queries (CPU frequency, battery, swap memory)
-- **Low-Spec Optimized:** Lightweight execution to avoid resource pressure on constrained hardware
+### Low-Overhead Telemetry & Offline Diagnostics
+- **Native Python + Single Batched PowerShell 5.1 Call:** OS, CPU (start/end priming), RAM, disks, startup keys (64-bit + `WOW6432Node`), pending-reboot markers, and DNS/TCP checks run natively without subprocesses. Remaining Windows queries (Defender, Firewall, HotFixes, SMART, GPU, Battery, Bluetooth, Wi-Fi, failed services, and separate Level 1/Level 2 72 h Event Logs) run in at most one UTF-8 JSON PowerShell 5.1 batch (`15 s` timeout, `Ctrl+C` cancellable).
+- **Never collects command lines:** Neither `Win32_Process.CommandLine` nor `psutil` `cmdline` is ever collected.
+- **Offline Mode (`--offline`):** Run complete diagnostics with no API key or internet connection. Also supports interactive **Continue in Offline Mode** and automatic fallback to local rules on Gemini network, auth, quota, timeout, or schema-validation errors.
+- **6 Deterministic Offline Rules (`src/rules.py`):**
+  1. `low_disk_space` (`C:` free `< 10%` / `< 10 GiB` warning; `< 5%` / `< 5 GiB` critical)
+  2. `high_memory_pressure` (RAM `>= 90%`)
+  3. `sustained_cpu_saturation` (CPU `>= 90%` across both start and end scan samples)
+  4. `network_dns_failure` (DNS lookup failure; TCP `:53`-only blocks emit an info note without recommending `reset_winsock`)
+  5. `critical_event_errors` (Level 1 Critical events in last 72 h; skips gracefully if the batch timed out/errored)
+  6. `pending_reboot_detected` (`CBS\RebootPending`, `RebootRequired`, lower-confidence `PendingFileRenameOperations`)
 
-### Intelligent AI Analysis
-- **Google Gemini Integration:** AI-powered system analysis and diagnostics via the Gemini API
-- **Context-Aware Recommendations:** Correlates user-reported issues with collected system telemetry
-- **Security Auditing:** Scans for suspicious processes, resource leaks, and potential malware indicators
-- **Post-Fix Verification:** Generates completion reports distinguishing automated fixes from items requiring manual attention
+### Declarative 8-Action Registry & Safety Architecture
+- **Zero arbitrary LLM PowerShell:** Gemini returns strict split-field Pydantic JSON (`simple_actions` + `service_restart_actions` + read-only `advisory_steps`). All actions execute via native Python or `subprocess.Popen(..., shell=False)` with explicit per-action timeouts and deterministic `preview()`.
+- **8 Pre-Audited Actions:**
+  - *Reversible:* `flush_dns`, `renew_dhcp_lease`, `clear_temp_files` (strict `%TEMP%` / `C:\Windows\Temp` root validation, Python 3.11.9-safe `islink` OR `FILE_ATTRIBUTE_REPARSE_POINT` pruning before descent, `os.path.commonpath`), `restart_safe_service` (strict 7-service allowlist: `Spooler`, `WSearch`, `wuauserv`, `bits`, `Dhcp`, `AudioSrv`, `bthserv` — excluding `WinDefend`, `mpssvc`, `EventLog`, and non-stoppable `Dnscache`).
+  - *Requires Restore Point:* `run_sfc_scan` (`utf-16-le` decode), `run_dism_restorehealth`, `reset_winsock` (`reboot_required`), `reset_tcpip_stack` (`reboot_required`, partial-reset exit `1` warning).
+- **Verify-or-Create System Restore Point Gate:** Never alters `SystemRestorePointCreationFrequency`. Verifies any `< 24 h` restore point via `Get-ComputerRestorePoint` (DMTF `CreationTime` -> UTC ISO-8601, comparing pre/post `SequenceNumber`). If System Protection is disabled or unverified, high-risk actions are downgraded to read-only `advisory_steps`.
+- **Advisory Guard (`src/safety/advisory_guard.py`):** Every LLM-suggested `manual_command` shows a default caution banner, plus escalated highlighting for high-severity patterns (`iex`, `Invoke-Expression`, `-enc`/`-EncodedCommand`, `certutil`, `mshta`, `vssadmin`, `bcdedit`, `Set-MpPreference`).
+- **Rotating Audit Log:** Every proposed, executed, failed, declined, rejected, or downgraded action is recorded to `%LOCALAPPDATA%\SuperDiagnosticTool\logs\audit.jsonl` (5 MB max, 3 backups).
 
-### Multi-Layer Safety Architecture
-
-Scripts generated by Gemini pass through four sequential checks before the user is asked to approve execution:
-
-#### Validation Pipeline
-- **Knowledge Base Matching:** Cross-references AI solutions against a set of tested, known-good remediation patterns
-- **Dry-Run Simulation:** Previews all intended changes (services, files, registry) before any modification occurs
-- **Script Validation (`ScriptValidator`):** Three-level check — blacklist (hard block on destructive patterns), suspicious pattern detection (alias and obfuscation-aware), and risk scoring on a 0-100 scale
-- **Critical Path Interception (`CriticalPathInterceptor`):** Zero-trust gate that halts any script touching HKLM/HKCU registry keys or System32 paths until the user explicitly confirms
-
-#### Safety Limits
-- **System Restore Points:** Created automatically before any modification
-- **Pre/Post Execution Snapshots:** Full system state capture to detect and log every change made
-- **Rollback Generation:** Auto-generates a selective rollback script if execution fails
-- **Execution Logging:** Every action logged with timestamps to `%TEMP%\superdiagnostic_execution_*.log`
-
-#### PowerShell Execution
-- **Admin Privilege Verification:** Scripts check for elevation before proceeding
-- **Variable Sanitization:** Regex-based escaping preserves `$env:` variables without syntax errors
-- **Service Safety Checks:** Verifies service existence before any Start/Stop/Set operation
-- **Monitored Execution:** Scripts run via `subprocess.run` with a hard 5-minute timeout, full stdout/stderr capture, and automatic temp-file cleanup. This is direct host-level execution, not VM or container isolation. The validation layers above are the primary safety boundary.
-- **Error Handling:** PowerShell wrapper includes try/catch/finally blocks with per-line error reporting
-
-### Comprehensive System Scanning
-- **Performance Metrics:** CPU usage (overall + per-core), memory breakdown, top resource consumers
-- **Network Intelligence:** Active interfaces, DNS configuration, Wi-Fi signal strength, connectivity tests
-- **Security Integrity:** Antivirus status, firewall profiles, Windows Update history
-- **Hardware Health:** Disk SMART status, GPU information, battery status (laptops)
-- **System Services:** Startup applications, failed services, critical event logs
-- **Process Auditing:** Identifies processes with unusual resource usage or file locations
-
-### Human-Centric Reporting
-- **Professional HTML Reports:** Dark-themed, responsive diagnostic reports with visual metrics
-- **Past-Tense Completion Language:** Reports use `[FIXED]`, `[CLEANED]`, `[DISABLED]` tags to reflect completed actions
-- **Manual Attention Section:** Clearly separates automated fixes from items requiring user intervention
-- **Timestamped Archives:** All reports saved to `AI_Reports/` for historical tracking
+### Hardened HTML Reports
+- **Zero raw LLM HTML:** Every dynamic string is escaped with `html.escape(..., quote=True)` and protected by a strict Content Security Policy (`default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none';`).
+- **Local secret scrubbing:** Secrets (`AIza...`, Bearer/JWT, AWS key IDs, `password`/`token`/`secret`/`api_key`) are replaced with `<REDACTED_SECRET>` even in local reports, accompanied by a privacy notice banner.
+- **Reports directory:** Saved under `%LOCALAPPDATA%\SuperDiagnosticTool\AI_Reports` (accessible via **Start Menu → Super Diagnostic Tool → Open Diagnostic Reports**). When UAC elevates under a separate administrator account, reports and logs are written to that elevated account's `%LOCALAPPDATA%` profile; the CLI prints both exact paths on exit.
 
 ---
 
@@ -85,323 +62,137 @@ Scripts generated by Gemini pass through four sequential checks before the user 
 
 ### Download
 
-**[Download SuperDiagnosticTool_Setup_v1.0.6.exe](https://github.com/Guettaf-hossam/SuperDiagnosticTool/releases/latest)** — Official Windows Installer (no Python required)
+**[Download SuperDiagnosticTool_Setup_v1.1.0.exe](https://github.com/Guettaf-hossam/SuperDiagnosticTool/releases/latest)** — Official Windows Installer (no Python required)
 
-> **Verify download integrity** using the published `SHA256SUMS.txt`:
+> **Verify download integrity** using `SHA256SUMS.txt`:
 > ```powershell
-> Get-FileHash .\SuperDiagnosticTool_Setup_v1.0.6.exe -Algorithm SHA256
+> Get-FileHash .\SuperDiagnosticTool_Setup_v1.1.0.exe -Algorithm SHA256
 > ```
-> Compare the output hash with the value in `SHA256SUMS.txt`.
->
-> The installer is unsigned. Windows SmartScreen will show a warning on first run. See [TRUST_GUIDE.md](TRUST_GUIDE.md) for how to proceed. If you prefer to verify before running, build from source instead.
+> Compare the output hash with `SHA256SUMS.txt`. The installer is unsigned; see [TRUST_GUIDE.md](TRUST_GUIDE.md) for SmartScreen guidance.
 
 ### Requirements
 
 - Windows 10 or Windows 11 (64-bit)
-- Administrator privileges (required for installation, system telemetry, and remediation)
-- Google Gemini API Key ([Get free key](https://aistudio.google.com/app/apikey))
+- Administrator privileges (required for system diagnostics and repairs; `--version`, `--self-test`, and `--open-reports` run pre-UAC)
+- Optional: Google Gemini API Key ([Get free key](https://aistudio.google.com/app/apikey)) — not required in `--offline` mode
 
-### First Run
+### Usage
 
-1. Download and run `SuperDiagnosticTool_Setup_v<version>.exe` to install the application
-2. Launch **Super Diagnostic Tool** from the Start Menu (or desktop shortcut if enabled)
-3. Enter your Google Gemini API key when prompted
-4. Describe your system issue
-5. Select scan mode (Quick / Deep / Complete)
-6. Review the AI analysis and the generated remediation script
-7. Approve execution or view the detailed HTML report (saved under `%LOCALAPPDATA%\SuperDiagnosticTool\AI_Reports` — accessible via **Start Menu → Super Diagnostic Tool → Open Diagnostic Reports**)
+```powershell
+# Interactive mode (prompts for Gemini key or Continue in Offline Mode)
+SuperDiagnosticTool.exe
+
+# Offline mode (skips API key lookup and cloud calls; runs 6 local rules)
+SuperDiagnosticTool.exe --offline
+
+# Pre-UAC utility flags (no admin prompt)
+SuperDiagnosticTool.exe --version
+SuperDiagnosticTool.exe --self-test
+SuperDiagnosticTool.exe --open-reports
+```
 
 ---
 
 ## Installation (For Developers)
 
 ### Prerequisites
-- Python 3.8 or higher
-- pip package manager
+- Python 3.11+ (Windows)
+- pip
 
-### Install Dependencies
-
-Create a virtual environment so the tool's dependencies stay isolated from
-other Python projects:
-
-```bash
-python -m venv .venv
-```
-
-Activate it in Windows Command Prompt, then install the dependencies listed by
-the repository:
-
-```bat
-.venv\Scripts\activate
-pip install -r requirements.txt
-```
-
-In PowerShell, activate the environment with:
+### Install Dependencies & Run from Source
 
 ```powershell
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-If PowerShell blocks the activation script, open PowerShell as your user and
-run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then try the
-activation command again.
-
-### Run from Source
-
-```bash
+pip install -r requirements.txt
 python super_diagnose_v2.py
 ```
 
-To confirm that the source tree and dependencies are ready before starting a
-scan, run:
+### API Key Configuration
 
-```bash
-python -m compileall src super_diagnose_v2.py
-```
+1. **`GEMINI_API_KEY` environment variable** (optional override)
+2. **Windows Credential Manager (`CredentialVault`)** — DPAPI-encrypted per-user storage via `keyring`
+3. **One-time legacy migration** — an older `gemini.key` file is validated, migrated into Credential Manager (without overwriting a valid vault key), and removed
+4. **Interactive prompt** — choose `[1] Enter Google Gemini API Key` or `[2] Continue in Offline Mode`
 
-The command should finish without errors. The tool still requires Windows and
-administrator privileges when it is run, because several diagnostics use
-PowerShell and protected system information.
-
----
-
-## Usage
-
-### API Key Setup
-
-**Option A: Interactive Input (recommended for first-time use)**
-- The tool prompts for an API key on first run
-- Key is stored securely via Windows DPAPI (`keyring`) when available
-
-**Option B: Environment Variable**
-Command Prompt:
-```bat
-set GEMINI_API_KEY=your_api_key_here
-```
-
-PowerShell:
-```powershell
-$env:GEMINI_API_KEY = "your_api_key_here"
-```
-
-**Option C: Manual Key File**
-Create `gemini.key` in the tool directory:
-```
-your_api_key_here
-```
+Optional model override: set `GEMINI_MODEL` (default: `gemini-2.5-flash`). Optional log level: set `SDT_LOG_LEVEL` (default: `INFO`).
 
 ### Scan Modes
 
-| Mode | Scans | Use Case |
+| Mode | Scope | Use Case |
 |------|-------|----------|
-| **Quick Scan** | CPU, RAM, Basic Info | Fast performance check |
-| **Deep Scan** | System, Network, Security, Logs, Bluetooth, Processes | Comprehensive troubleshooting |
-| **Complete Scan** | All of the above + Disk Health, GPU, Startup Apps | Full system audit |
-
-### Example Workflow
-
-```
-1. Run the tool
-   > SuperDiagnosticTool.exe
-
-2. Describe your issue
-   > High CPU usage and slow performance
-
-3. Select scan mode
-   > 3 (Complete System Scan)
-
-4. Wait for AI analysis
-   [Scanning system layers...]
-   [Processing telemetry...]
-
-5. Review the generated remediation script
-   > Execute? (y/n)
-
-6. View the HTML report
-   > Open detailed report? (y/n)
-```
+| **Quick Scan** | Native Python only (zero PowerShell spawns) | Fast CPU/RAM/disk/network check |
+| **Deep Scan** | Native + batched PS (Defender, Firewall, HotFixes, services, Wi-Fi, Bluetooth, 72 h Event Logs) | Everyday troubleshooting |
+| **Complete Scan** | All of the above + PhysicalDisk SMART & GPU | Full system audit |
 
 ---
 
-## Technical Details
-
-### Code Architecture
-- Modular design — each diagnostic category is an isolated function
-- Comprehensive error handling with try/except blocks throughout
-- Hardware-agnostic queries with graceful fallbacks for unsupported features
-- Standard Python docstrings on all public classes and methods
-
-### PowerShell Script Generation
-- Admin privilege verification before execution
-- Regex-based variable escaping to prevent syntax errors
-- Environment variables (`$env:TEMP`, `$env:PATH`) preserved correctly
-- Safe service management with existence checks before every operation
-
-### Gemini AI Integration
-- Structured prompts with delimited sections (`[ANALYSIS_START]`, `[FIX_START]`) for reliable output parsing
-- Context-aware analysis using the collected system telemetry snapshot
-- Past-tense reporting convention for completed remediation actions
-
----
-
-## Security & Privacy
-
-### What stays on your machine
-- All system scanning and analysis runs locally.
-- No telemetry is stored on external servers by this tool.
-
-### What is sent externally
-- To generate AI recommendations, a telemetry snapshot (CPU load, memory, process names, event log entries, network state) is transmitted to **Google's Gemini API**.
-- Your API key is included with every request to Google.
-- Review [Google's privacy policy](https://policies.google.com/privacy) for how this data is handled on their end.
-
-### Other security properties
-- **API Key Storage:** Stored via Windows DPAPI (`keyring`) when available. Never committed to version control.
-- **Admin Transparency:** Every remediation script is displayed in full and requires explicit user approval before execution.
-- **Non-Destructive by Default:** Registry and file modifications require passing `CriticalPathInterceptor` and explicit user confirmation.
-- **Open Source:** Full source code available for independent review under GPL v3.0.
-
-See [SECURITY.md](SECURITY.md) for additional security documentation.
-
----
-
-## Troubleshooting
-
-### "API Key Invalid" Error
-- Verify the key is correct and active at [Google AI Studio](https://aistudio.google.com/app/apikey)
-- Check for hidden whitespace or newline characters in the key
-- Ensure the key has Gemini API access enabled
-
-### "Not Running as Administrator"
-- Right-click the executable and select "Run as Administrator"
-- Or allow the UAC prompt when the tool requests elevation
-
-### "Module Not Found" Error (Python version)
-```bash
-pip install --upgrade psutil google-generativeai rich
-```
-
-### PowerShell Script Fails
-- Ensure Windows PowerShell 5.1 or later is installed
-- The generated script is saved to `AI_Reports/remediation.ps1` — review it manually for errors
-
----
-
-## Building from Source
-
-### Automated Builds (Recommended)
-
-The project uses GitHub Actions to build, verify, and publish the Windows Setup installer on version tag push (`vX.Y.Z`):
-
-1. Update `src/version.py` and push your changes to `main`
-2. Create and push a matching version tag:
-   ```bash
-   git tag -a v1.0.6 -m "Release v1.0.6" && git push origin v1.0.6
-   ```
-3. GitHub Actions builds the `--onedir` bundle and Inno Setup installer, runs `scripts/verify_release.py --install-test`, and publishes only `SuperDiagnosticTool_Setup_v*.exe` and `SHA256SUMS.txt`
-4. Download from the [Releases page](https://github.com/Guettaf-hossam/SuperDiagnosticTool/releases)
-
-See [`.github/workflows/release.yml`](.github/workflows/release.yml) for the release workflow configuration.
-
-### Manual Build & Verification
-
-Requires [Inno Setup 6](https://jrsoftware.org/isdl.php) (auto-detected via `ISCC_PATH`, `PATH`, or standard install paths):
+## Testing, Building & Verification
 
 ```powershell
-python build.py
-python scripts\verify_release.py --version 1.0.6 --install-test
+# Unit & adversarial tests
+python -m pytest -v
+
+# Runtime integrity self-test
+python -m src.selftest
+python super_diagnose_v2.py --self-test
+
+# Isolated build (PyInstaller --onedir + Inno Setup 6)
+python build.py --fresh-venv
+
+# Release verification (checks <= 40 MB ceiling, PE metadata, SHA256SUMS.txt, silent install/uninstall)
+python scripts\verify_release.py --version 1.1.0 --install-test
 ```
 
 Outputs are strictly separated:
 - `dist\SuperDiagnosticTool\` — Raw PyInstaller `--onedir` bundle (**internal only, never publish**)
-- `release_installer\SuperDiagnosticTool_Setup_v1.0.6.exe` — Distributable Windows installer
+- `release_installer\SuperDiagnosticTool_Setup_v1.1.0.exe` — Distributable Windows installer (`<= 40 MB`)
 - `release_installer\SHA256SUMS.txt` — SHA256 checksum file
 
-### File Structure
+### Repository Layout
 
-```
+```text
 SuperDiagnosticTool/
-├── super_diagnose_v2.py       # Main entry point and diagnostic logic
-├── build.py                   # PyInstaller build script
-├── icon.ico                   # Application icon
+├── super_diagnose_v2.py          # Thin pre-UAC & UAC entrypoint shim
+├── build.py                      # Reproducible isolated .build-venv + PyInstaller build
+├── setup_config.iss              # Inno Setup 6 installer config
+├── requirements.txt              # Runtime deps (psutil, google-genai, pydantic, rich, keyring)
+├── requirements-build.txt        # Pinned PyInstaller build deps
+├── scripts/verify_release.py     # Release hygiene, <= 40 MB check, SHA256SUMS, install-test
 ├── .github/workflows/
-│   └── release.yml            # Automated build and release workflow
-├── docs/
-│   ├── icon.png
-│   └── screenshot_main.png
+│   ├── ci.yml                    # PR/push pytest + python -m src.selftest on windows-latest
+│   └── release.yml               # Tag-triggered installer build & GitHub Release
 ├── src/
-│   ├── safety/                # Script validation and monitored execution
-│   │   ├── validator.py       # ScriptValidator + CriticalPathInterceptor
-│   │   ├── sandbox.py         # SandboxExecutor (monitored subprocess runner)
-│   │   ├── dry_run.py         # DryRunSimulator
-│   │   ├── restore_point.py   # RestorePointManager
-│   │   ├── enhanced_monitoring.py
-│   │   └── knowledge_base.py
-│   └── security/              # CredentialVault (DPAPI-backed key storage)
-├── AI_Reports/                # Generated HTML reports and remediation scripts
-├── README.md
-├── SECURITY.md
-├── TRUST_GUIDE.md
-├── LICENSE                    # GPL-3.0
-└── .gitignore
+│   ├── version.py                # Single version source of truth (1.1.0)
+│   ├── paths.py                  # resource_dir, app_dir, user_data_dir, reports_dir, logs_dir
+│   ├── selftest.py               # Non-interactive JSON runtime & schema self-test
+│   ├── cli.py                    # Interactive CLI, --offline, action confirmation & audit wiring
+│   ├── rules.py                  # 6 deterministic pure-Python offline rules
+│   ├── redactor.py               # Outbound PII pseudonymizer + shared scrub_secrets()
+│   ├── reporting.py              # Escaped CSP-hardened HTML report renderer
+│   ├── collectors/               # native.py (psutil/winreg/socket) + ps_batch.py (single PS 5.1)
+│   ├── ai/                       # schemas.py (split-field Pydantic) + gemini_client.py (google-genai)
+│   ├── actions/                  # process.py (Popen runner), registry.py, catalog.py (8 actions)
+│   ├── safety/                   # restore_point.py, advisory_guard.py, audit.py
+│   └── security/                 # credential_vault.py (DPAPI via keyring)
+└── tests/                        # Unit & adversarial pytest suites
 ```
 
 ---
 
 ## Disclaimer
 
-This tool generates and executes PowerShell scripts that modify system services, configurations, and registry values. Before approving any remediation script:
-
-- **Read the full script** — it is displayed before execution is allowed
-- **Backup critical data** before running automated remediation
-- **Test on a non-critical system** if the change scope is unclear
-
-The author is not responsible for system damage, data loss, or unintended consequences resulting from use of this tool.
-
----
-
-## Contributing
-
-Contributions are welcome. To contribute:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/improvement`)
-3. Commit your changes (`git commit -m 'Add improvement'`)
-4. Push to the branch (`git push origin feature/improvement`)
-5. Open a Pull Request
-
----
+Automated actions modify Windows settings, temporary files, network stacks, or allowlisted services. Review every action preview before confirming, back up critical data before running `requires_restore_point` repairs, and review any manual command carefully before running it as Administrator.
 
 ## License
 
-This project is licensed under the **GNU General Public License v3.0** — see the [LICENSE](LICENSE) file for details.
+Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
 
 Copyright (C) 2026 GUETTAF HOUSSEM EDDINE
-
----
 
 ## Author
 
 **Guettaf Houssem Eddine**
-Electrotechnics Engineering Student
 Akli Mohand Oulhadj University, Bouira, Algeria
 Email: hossam.guettaf@proton.me
 GitHub: [@Guettaf-hossam](https://github.com/Guettaf-hossam)
-
----
-
-## Acknowledgments
-
-- **Google Gemini AI** for system analysis capabilities
-- **psutil** for cross-platform system telemetry
-- **Rich** for terminal UI rendering
-
----
-
-<p align="center">
-  <strong>Version 1.0</strong> | Last Updated: August 2026
-</p>
-
-<p align="center">
-  Akli Mohand Oulhadj University, Bouira, Algeria
-</p>
