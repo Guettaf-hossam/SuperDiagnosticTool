@@ -15,7 +15,14 @@ INTERNAL_MODULES = [
     "src",
     "src.version",
     "src.paths",
+    "src.actions",
+    "src.actions.process",
+    "src.collectors",
+    "src.collectors.native",
+    "src.collectors.ps_batch",
+    "src.rules",
     "src.safety",
+    "src.safety.audit",
     "src.safety.restore_point",
     "src.safety.validator",
     "src.safety.sandbox",
@@ -186,3 +193,10 @@ def run_self_test() -> int:
     result["ok"] = len(failures) == 0
     print(json.dumps(result, indent=2, ensure_ascii=True))
     return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
+    raise SystemExit(run_self_test())
