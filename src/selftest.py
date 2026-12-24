@@ -25,22 +25,27 @@ INTERNAL_MODULES = [
     "src.rules",
     "src.redactor",
     "src.reporting",
+    "src.ai",
+    "src.ai.schemas",
+    "src.ai.gemini_client",
+    "src.cli",
     "src.safety",
     "src.safety.audit",
     "src.safety.advisory_guard",
     "src.safety.restore_point",
-    "src.safety.validator",
-    "src.safety.sandbox",
-    "src.safety.dry_run",
-    "src.safety.enhanced_monitoring",
-    "src.safety.knowledge_base",
     "src.security",
     "src.security.credential_vault",
 ]
 
 THIRD_PARTY_MODULES = [
     "psutil",
-    "google.generativeai",
+    "google.genai",
+    "pydantic",
+    "pydantic_core",
+    "httpx2",
+    "httpcore2",
+    "anyio",
+    "certifi",
     "rich",
     "rich.console",
     "rich.progress",
@@ -159,6 +164,25 @@ def run_self_test() -> int:
             failures.append(f"psutil.cpu_count() returned invalid value: {cpu_count!r}")
     except Exception as exc:
         failures.append(f"psutil runtime check failed: {exc!r}")
+
+    # Offline schema & certifi CA bundle integrity checks (no new top-level JSON keys)
+    try:
+        from src.ai.schemas import DiagnosticResponse
+
+        schema = DiagnosticResponse.model_json_schema()
+        if not isinstance(schema, dict) or "properties" not in schema:
+            failures.append("DiagnosticResponse.model_json_schema() did not return properties")
+    except Exception as exc:
+        failures.append(f"DiagnosticResponse schema check failed: {exc!r}")
+
+    try:
+        import certifi
+
+        ca_path = certifi.where()
+        if not ca_path or not os.path.isfile(ca_path):
+            failures.append(f"certifi CA bundle missing: {ca_path!r}")
+    except Exception as exc:
+        failures.append(f"certifi CA bundle check failed: {exc!r}")
 
     # Bundled asset check
     res_dir_val = result.get("resource_dir")

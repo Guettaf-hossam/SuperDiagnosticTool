@@ -43,9 +43,12 @@ APP_CRITICAL_PREFIXES = (
     "rich",
     "keyring",
     "google",
-    "grpc",
-    "proto",
     "pydantic",
+    "pydantic_core",
+    "httpx2",
+    "httpcore2",
+    "anyio",
+    "certifi",
 )
 
 
@@ -120,6 +123,18 @@ def setup_build_venv(fresh: bool = False) -> str:
         [venv_python, "-m", "pip", "install", "-r", REQ_FILE, "-r", REQ_BUILD_FILE],
         label="Installing runtime and build dependencies in .build-venv",
     )
+
+    stale_check = subprocess.run(
+        [venv_python, "-m", "pip", "show", "google-generativeai"],
+        capture_output=True,
+        text=True,
+    )
+    if stale_check.returncode == 0:
+        print("[WARN] Stale legacy package 'google-generativeai' detected in .build-venv; uninstalling...")
+        run_step(
+            [venv_python, "-m", "pip", "uninstall", "-y", "google-generativeai"],
+            label="Removing stale google-generativeai from .build-venv",
+        )
 
     os.makedirs(BUILD_DIR, exist_ok=True)
     freeze_path = os.path.join(BUILD_DIR, "build-freeze.txt")
@@ -330,8 +345,14 @@ def main() -> int:
         "--add-data", f"{LICENSE_FILE};.",
         "--collect-submodules", "src",
         "--collect-submodules", "rich",
-        "--hidden-import", "google.generativeai",
-        "--collect-submodules", "google.generativeai",
+        "--collect-submodules", "google.genai",
+        "--copy-metadata", "google-genai",
+        "--collect-data", "certifi",
+        "--collect-all", "pydantic_core",
+        "--copy-metadata", "pydantic",
+        "--collect-submodules", "httpx2",
+        "--collect-submodules", "httpcore2",
+        "--hidden-import", "anyio._backends._asyncio",
         "--hidden-import", "keyring.backends.Windows",
         "--copy-metadata", "keyring",
         "--distpath", DIST_DIR,
