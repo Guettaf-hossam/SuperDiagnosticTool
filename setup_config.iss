@@ -1,43 +1,67 @@
 ; Inno Setup Configuration for Super Diagnostic Tool
 ; Author: Hossam Guettaf
-; Professional Windows Installer Setup Script
+; Compiled by build.py with: ISCC /DAppVersion=X.Y.Z setup_config.iss
+
+#ifndef AppVersion
+  #error AppVersion must be passed via /DAppVersion=x.y.z
+#endif
 
 [Setup]
+AppId={{BF55FDB3-1A6E-48F7-A3C7-5B9554907A0C}
 AppName=Super Diagnostic Tool
-AppVersion=2.0
+AppVersion={#AppVersion}
+AppVerName=Super Diagnostic Tool {#AppVersion}
 AppPublisher=Hossam Guettaf - Open Source
 AppPublisherURL=https://github.com/Guettaf-hossam/SuperDiagnosticTool
 AppSupportURL=https://github.com/Guettaf-hossam/SuperDiagnosticTool/issues
+AppUpdatesURL=https://github.com/Guettaf-hossam/SuperDiagnosticTool/releases
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoCompany=Hossam Guettaf - Open Source
+VersionInfoDescription=Super Diagnostic Tool Setup
+VersionInfoProductName=Super Diagnostic Tool
 DefaultDirName={autopf}\SuperDiagnosticTool
 DefaultGroupName=Super Diagnostic Tool
-OutputDir=Installers
-OutputBaseFilename=SuperDiagnosticTool_Setup
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=commandline
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\SuperDiagnosticTool.exe
+UninstallDisplayName=Super Diagnostic Tool {#AppVersion}
+LicenseFile=LICENSE
+OutputDir=release_installer
+OutputBaseFilename=SuperDiagnosticTool_Setup_v{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
-SetupIconFile=
-UninstallDisplayIcon={app}\SuperDiagnosticTool.exe
-UninstallDisplayName=Super Diagnostic Tool
-PrivilegesRequired=admin
-ArchitecturesInstallIn64BitMode=x64
 WizardStyle=modern
 DisableWelcomePage=no
+CloseApplications=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "dist\SuperDiagnosticTool.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\SuperDiagnosticTool\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "TRUST_GUIDE.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Super Diagnostic Tool"; Filename: "{app}\SuperDiagnosticTool.exe"
+Name: "{group}\Open Diagnostic Reports"; Filename: "{app}\SuperDiagnosticTool.exe"; Parameters: "--open-reports"
 Name: "{group}\Uninstall Super Diagnostic Tool"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Super Diagnostic Tool"; Filename: "{app}\SuperDiagnosticTool.exe"; Tasks: desktopicon
 
-[Code]
-function InitializeSetup(): Boolean;
-begin
-  Result := True;
-end;
+[Run]
+Filename: "{app}\SuperDiagnosticTool.exe"; Description: "Launch Super Diagnostic Tool"; Flags: postinstall nowait skipifsilent shellexec unchecked
+
+[UninstallDelete]
+; Remove installed application directory contents; keep user reports in %LOCALAPPDATA%\SuperDiagnosticTool\AI_Reports
+Type: filesandordirs; Name: "{app}"

@@ -1,42 +1,81 @@
-name: Build and Release
+name: Build, Verify and Release
 
 on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
     permissions:
-      contents: write  # Required to create releases and upload assets
-    
+      contents: write
+
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
-        
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install pyinstaller
-        pip install -r requirements.txt
-        
-    - name: Build executable
-      run: python build.py
-      
-    - name: Create Release and Upload Assets
-      uses: softprops/action-gh-release@v1
-      with:
-        name: SuperDiagnosticTool ${{ github.ref_name }}
-        body_path: RELEASE_${{ github.ref_name }}.md
-        files: dist/SuperDiagnosticTool.exe
-        draft: false
-        prerelease: false
-        fail_on_unmatched_files: true
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Validate version and tag
+        shell: pwsh
+        run: |
+          $content = Get-Content -Raw "src/version.py"
+          if ($content -notmatch '(?m)^__version__\s*=\s*["'']([^"'']+)["'']') {
+            throw "Could not parse __version__ from src/version.py"
+          }
+          $version = $matches[1].Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Invalid __version__ format: $version"
+          }
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $tag = $env:GITHUB_REF_NAME
+            if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+              throw "Tag '$tag' must match ^vX.Y.Z$"
+            }
+            $expected = "v$version"
+            if ($tag -ne $expected) {
+              throw "Tag '$tag' does not match src/version.py ('$expected')"
+            }
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Verified release version: $version"
+
+      - name: Build application bundle and Windows installer
+        shell: pwsh
+        run: python build.py
+
+      - name: Verify installer and run silent install/uninstall test
+        shell: pwsh
+        run: python scripts/verify_release.py --version $env:VERSION --install-test
+
+      - name: Upload installer artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release_installer
+          path: release_installer/*
+          if-no-files-found: warn
+
+      - name: Create GitHub Release and upload verified installer
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: SuperDiagnosticTool ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release_installer/SuperDiagnosticTool_Setup_v*.exe
+            release_installer/SHA256SUMS.txt
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -5,6 +5,27 @@ All notable changes to SuperDiagnosticTool will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.6] - 2026-12-24
+
+### Fixed
+- **Release Packaging (supersedes v1.0.5):** Shipped a proper Inno Setup 6 Windows installer (`SuperDiagnosticTool_Setup_v1.0.6.exe`) instead of the raw standalone PyInstaller binary accidentally published on release `1.0.5`.
+- **Frozen Path Resolution:** Added `src/paths.py` so bundled assets (`sys._MEIPASS`), executable directory, and writable user data no longer resolve to the temporary `_MEIxxxx` extraction directory.
+- **Frozen UAC Relaunch:** Fixed `ShellExecuteW("runas")` relaunch so frozen builds pass only properly quoted `sys.argv[1:]` (never passing `sys.executable` back to itself) and handle UAC cancellation gracefully instead of exiting silently.
+- **Version Single Source of Truth:** Added `src/version.py` so the banner, PyInstaller PE metadata, Inno Setup installer, and CI release gate all share the same version string.
+
+### Added
+- Pre-UAC CLI flags: `--version`, `--self-test` (JSON runtime/import/asset/path verification), and `--open-reports`.
+- Reproducible isolated `.build-venv` build pipeline (`build.py` + `requirements-build.txt`) using PyInstaller `--onedir` wrapped in Inno Setup 6.
+- Automated pre-release verification script (`scripts/verify_release.py`) that blocks raw binaries, validates Inno Setup signature and PE version metadata, generates `SHA256SUMS.txt`, and runs a silent `/CURRENTUSER` install/uninstall test.
+- Start Menu shortcut **Open Diagnostic Reports** to open the per-user reports folder directly.
+- Updated `.github/workflows/release.yml` with strict tag/version validation and installer-only asset publishing.
+
+### Changed
+- Diagnostic reports and remediation/rollback scripts are now stored in `%LOCALAPPDATA%\SuperDiagnosticTool\AI_Reports` (avoiding Program Files permission errors, OneDrive sync locks, and Defender Controlled Folder Access).
+- Includes AST-based PowerShell script validation improvements and removal of the unused `watermark.py` module from commits since `1.0.5`.
+
+---
+
 ## [1.0.2] - 2026-02-10
 
 ### Enhanced

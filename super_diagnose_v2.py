@@ -31,9 +31,11 @@ from src.safety import (
 )
 
 from src.security.credential_vault import CredentialVault
+from src.version import __version__, APP_NAME
+from src.paths import app_dir, user_data_dir, reports_dir, is_frozen
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-CACHE_DIR = os.path.join(SCRIPT_DIR, "AI_Reports")
+SCRIPT_DIR = app_dir()
+CACHE_DIR = reports_dir(create=False)
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 console = Console()
 
@@ -101,11 +103,14 @@ class SystemBrain:
         elif key:
             console.print("[bold red]GEMINI_API_KEY env var is invalid.[/bold red]")
 
-        legacy_key_file = os.path.join(SCRIPT_DIR, "gemini.key")
-        if os.path.isfile(legacy_key_file):
-            console.print("[dim]Migrating legacy key file to secure vault...[/dim]")
-            if CredentialVault.migrate_from_file(legacy_key_file):
-                console.print("[green][OK] Key migrated to Windows Credential Manager.[/green]")
+        for legacy_key_file in (
+            os.path.join(app_dir(), "gemini.key"),
+            os.path.join(user_data_dir(), "gemini.key"),
+        ):
+            if os.path.isfile(legacy_key_file):
+                console.print("[dim]Migrating legacy key file to secure vault...[/dim]")
+                if CredentialVault.migrate_from_file(legacy_key_file):
+                    console.print("[green][OK] Key migrated to Windows Credential Manager.[/green]")
 
         vault_key = CredentialVault.retrieve()
         if vault_key and SystemBrain.validate_key(vault_key):
@@ -155,9 +160,12 @@ class SystemBrain:
             A new validated API key.
         """
         CredentialVault.delete()
-        legacy_path = os.path.join(SCRIPT_DIR, "gemini.key")
-        if os.path.isfile(legacy_path):
-            os.remove(legacy_path)
+        for legacy_path in (
+            os.path.join(app_dir(), "gemini.key"),
+            os.path.join(user_data_dir(), "gemini.key"),
+        ):
+            if os.path.isfile(legacy_path):
+                os.remove(legacy_path)
         os.environ.pop("GEMINI_API_KEY", None)
         console.print("[bold green]API Key reset.[/bold green]")
         return SystemBrain.get_api_key()
@@ -556,6 +564,39 @@ def is_admin():
         return False
 
 
+def relaunch_as_admin():
+    """Re-launch the current process with UAC elevation.
+
+    In frozen (PyInstaller) mode, passes only properly quoted ``sys.argv[1:]``
+    so ``sys.executable`` is never passed back to itself as an argument.
+    Handles UAC cancellation and ShellExecute errors gracefully.
+    """
+    exe = sys.executable
+    if is_frozen():
+        params = subprocess.list2cmdline(sys.argv[1:])
+    else:
+        params = subprocess.list2cmdline([os.path.abspath(sys.argv[0])] + sys.argv[1:])
+
+    rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 1))
+    if rc <= 32:
+        if rc == 5:
+            console.print(
+                "[bold yellow]Administrator permission was declined (UAC cancelled).[/bold yellow]\n"
+                "[dim]Super Diagnostic Tool requires administrator privileges to inspect system state and apply fixes.[/dim]"
+            )
+        else:
+            console.print(
+                f"[bold red]Failed to elevate process (ShellExecuteW error code {rc}).[/bold red]"
+            )
+        try:
+            input("Press Enter to exit...")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        sys.exit(1)
+
+    sys.exit(0)
+
+
 def main():
     """Main execution flow for the diagnostic tool."""
     if platform.system() != "Windows":
@@ -564,13 +605,12 @@ def main():
         sys.exit(1)
 
     if not is_admin():
-        ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, " ".join(sys.argv), None, 1)
-        sys.exit()
+        relaunch_as_admin()
 
     os.system('cls' if os.name == 'nt' else 'clear')
 
     console.print(Panel.fit(
-        "[bold cyan]AI WINDOWS DIAGNOSTIC TOOL[/bold cyan]\n[dim]v2.0[/dim]\n[bold yellow]Created by Knight[/bold yellow]",
+        f"[bold cyan]AI WINDOWS DIAGNOSTIC TOOL[/bold cyan]\n[dim]v{__version__}[/dim]\n[bold yellow]Created by Knight[/bold yellow]",
         subtitle="Powered by Google Gemini AI", border_style="cyan"
     ))
 
@@ -1012,6 +1052,15 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--version" in sys.argv[1:]:
+        print(f"{APP_NAME} {__version__}")
+        sys.exit(0)
+    if "--self-test" in sys.argv[1:]:
+        from src.selftest import run_self_test
+        sys.exit(run_self_test())
+    if "--open-reports" in sys.argv[1:]:
+        os.startfile(reports_dir(create=True))
+        sys.exit(0)
     try:
         main()
     except KeyboardInterrupt:

@@ -55,5 +55,9 @@ desktop.ini
 ~*
 
 # Distribution
+build/
 dist/
+release_installer/
+Installers/
+.build-venv/
 *.exe
