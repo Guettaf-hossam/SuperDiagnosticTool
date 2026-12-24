@@ -7,6 +7,8 @@ import subprocess
 import webbrowser
 import time
 import html as html_lib
+import secrets
+import stat
 from datetime import datetime
 import ctypes
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -38,6 +40,17 @@ SCRIPT_DIR = app_dir()
 CACHE_DIR = reports_dir(create=False)
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 console = Console()
+
+
+def _save_readonly_script(directory: str, prefix: str, content: str) -> str:
+    """Save an unexecuted script as a collision-safe read-only UTF-8 .txt file."""
+    os.makedirs(directory, exist_ok=True)
+    filename = f"{prefix}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(3)}.txt"
+    path = os.path.join(directory, filename)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(content)
+    os.chmod(path, stat.S_IREAD)
+    return path
 
 
 
@@ -496,6 +509,7 @@ def generate_super_html(data, ai_analysis, user_problem):
     <html>
     <head>
         <title>AI Diagnostic Core | {timestamp}</title>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none';">
         <style>{css}</style>
     </head>
     <body>
@@ -535,11 +549,13 @@ def generate_super_html(data, ai_analysis, user_problem):
     """
 
     for key, value in data.items():
+        safe_key = html_lib.escape(str(key).upper(), quote=True)
         formatted_val = json.dumps(value, indent=2, default=str).replace('"', '')
+        safe_val = html_lib.escape(formatted_val, quote=True)
         html += f"""
         <div class="data-panel">
-            <h4>{key.upper()}</h4>
-            <pre>{formatted_val}</pre>
+            <h4>{safe_key}</h4>
+            <pre>{safe_val}</pre>
         </div>
         """
 
@@ -811,8 +827,6 @@ def main():
         if "[FIX_START]" in raw_response:
             fix_script = raw_response.split("[FIX_START]")[1].split("[FIX_END]")[0].strip()
             fix_script = fix_script.replace("```powershell", "").replace("```", "").strip()
-            fix_script = re.sub(r'\$(?!env\b)(\w+):', r'$(\1):', fix_script)
-            fix_script = re.sub(r'\$_([:])', r'$($_)\1', fix_script)
 
         html_content = generate_super_html(collected_data, ai_analysis, user_problem)
 
@@ -861,30 +875,15 @@ def main():
                 console.print(f"  [red]- {v}[/red]")
 
             console.print(
-                "\n[bold yellow]WARNING: This script modifies the Windows Registry "
-                "or system-critical files.[/bold yellow]"
+                "\n[bold red]Execution halted. Safety blocks cannot be overridden while running elevated.[/bold red]"
             )
-            console.print(
-                "[bold yellow]Type CONFIRM to override this safety block, "
-                "or press Enter to abort.[/bold yellow]"
-            )
-            try:
-                override = input("> ").strip()
-            except (EOFError, KeyboardInterrupt):
-                override = ""
+            script_path = _save_readonly_script(CACHE_DIR, "remediation_INTERCEPTED", fix_script)
+            console.print(f"[cyan]Script saved for review:[/cyan] [dim]{script_path}[/dim]")
+            console.print("[dim]Saved as read-only text for safety (not executable .ps1).[/dim]")
 
-            if override != "CONFIRM":
-                console.print("[dim]Execution aborted by user.[/dim]")
-                script_path = os.path.join(CACHE_DIR, "remediation_INTERCEPTED.ps1")
-                with open(script_path, "w") as f:
-                    f.write(fix_script)
-                console.print(f"[cyan]Script saved for review:[/cyan] [dim]{script_path}[/dim]")
-
-                if Confirm.ask("\nOpen detailed report?"):
-                    webbrowser.open(f"file://{report_file}")
-                return
-
-            console.print("[yellow]Override accepted. Proceeding with elevated caution.[/yellow]\n")
+            if Confirm.ask("\nOpen detailed report?"):
+                webbrowser.open(f"file://{report_file}")
+            return
 
         console.print("[bold cyan]SAFETY VALIDATION[/bold cyan]")
 
@@ -920,10 +919,9 @@ def main():
             for warning in warnings[:5]:
                 console.print(f"  [red]- {warning}[/red]")
             console.print("\n[yellow]Script has been saved for manual review:[/yellow]")
-            script_path = os.path.join(CACHE_DIR, "remediation_BLOCKED.ps1")
-            with open(script_path, "w") as f:
-                f.write(fix_script)
+            script_path = _save_readonly_script(CACHE_DIR, "remediation_BLOCKED", fix_script)
             console.print(f"[dim]{script_path}[/dim]")
+            console.print("[dim]Saved as read-only text for safety (not executable .ps1).[/dim]")
 
             if Confirm.ask("\nOpen detailed report?"):
                 webbrowser.open(f"file://{report_file}")
@@ -947,11 +945,9 @@ def main():
         if not Confirm.ask("[bold yellow]Proceed with remediation?[/bold yellow]"):
             console.print("[dim]Script execution cancelled.[/dim]")
 
-            script_path = os.path.join(CACHE_DIR, "remediation.ps1")
-            with open(script_path, "w") as f:
-                f.write(fix_script)
+            script_path = _save_readonly_script(CACHE_DIR, "remediation_DECLINED", fix_script)
             console.print(f"\n[cyan]Script saved to:[/cyan] [dim]{script_path}[/dim]")
-            console.print("[cyan]You can review and execute it manually as Administrator.[/cyan]")
+            console.print("[dim]Saved as read-only text for safety (not executable .ps1).[/dim]")
 
             if Confirm.ask("\nOpen detailed report?"):
                 webbrowser.open(f"file://{report_file}")
@@ -972,10 +968,9 @@ def main():
             if not Confirm.ask("[bold red]Continue WITHOUT restore point? (NOT RECOMMENDED)[/bold red]"):
                 console.print("[dim]Execution cancelled for safety.[/dim]")
 
-                script_path = os.path.join(CACHE_DIR, "remediation.ps1")
-                with open(script_path, "w") as f:
-                    f.write(fix_script)
+                script_path = _save_readonly_script(CACHE_DIR, "remediation_DECLINED", fix_script)
                 console.print(f"\n[cyan]Script saved to:[/cyan] [dim]{script_path}[/dim]")
+                console.print("[dim]Saved as read-only text for safety (not executable .ps1).[/dim]")
 
                 if Confirm.ask("\nOpen detailed report?"):
                     webbrowser.open(f"file://{report_file}")
@@ -1026,11 +1021,9 @@ def main():
 
                     if Confirm.ask("[bold yellow]Generate selective rollback script?[/bold yellow]"):
                         rollback_script = monitor.generate_rollback_script(changes)
-                        rollback_path = os.path.join(CACHE_DIR, "rollback.ps1")
-                        with open(rollback_path, "w") as f:
-                            f.write(rollback_script)
+                        rollback_path = _save_readonly_script(CACHE_DIR, "rollback", rollback_script)
                         console.print(f"[green][OK] Rollback script saved to: {rollback_path}[/green]")
-                        console.print("[dim]Review and execute manually if needed[/dim]")
+                        console.print("[dim]Saved as read-only text for safety (not executable .ps1).[/dim]")
 
                 if restore_success and Confirm.ask("\n[bold yellow]Use System Restore Point?[/bold yellow]"):
                     console.print("[cyan]Please use Windows System Restore manually:[/cyan]")

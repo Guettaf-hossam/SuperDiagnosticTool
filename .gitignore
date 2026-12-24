@@ -1,5 +1,6 @@
 # Python
 __pycache__/
+.pytest_cache/
 *.py[cod]
 *$py.class
 *.so
@@ -37,8 +38,6 @@ env/
 gemini.key
 *.key
 AI_Reports/
-test_*.py
-*_test.py
 
 # OS
 .DS_Store

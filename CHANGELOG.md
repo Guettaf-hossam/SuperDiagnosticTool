@@ -5,6 +5,24 @@ All notable changes to SuperDiagnosticTool will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.7] - 2026-12-24
+
+### Security
+- **Fail-Closed AST Validation (`src/safety/validator.py`):** Replaced fail-open regex fallback and temp-file AST parsing with in-memory UTF-8 `stdin` -> `Parser::ParseInput` inspection (zero temp `.ps1` files on disk, explicit PowerShell 5.1 `@(...)` JSON serialization and `-Depth 5`).
+- **Closed Verified v1.0.6 Bypasses:** Hard-blocks parse errors/timeouts, `.NET` type/method invocations (`InvokeMemberExpressionAst`, `TypeExpressionAst`), `FileRedirectionAst`, drive-qualified assignments, zero-command scripts, aliases, backticks (command head and args), non-literal destructive arguments (positive AST node allowlist), pipeline-fed destructive commands, `..` path traversal, forward-slash/bare-root/relative-wildcard `Remove-Item` targets, shell escapes, and critical Windows services/processes (`WinDefend`, `mpssvc`, `EventLog`, `SecurityHealthService`, `wscsvc`, `BFE`, `RpcSs`, `lsass`, `csrss`, `wininit`).
+- **Removed Elevated Override (`super_diagnose_v2.py`):** Removed the `CONFIRM` override prompt in the `CriticalPathInterceptor` path and removed pre-validation `re.sub` mutations on `fix_script` (lines 814–815).
+- **Read-Only Remediation Artifacts:** Routed all five unexecuted script save paths (intercepted, blocked, declined, restore-point declined, and manual selective rollback) through `_save_readonly_script(...)` producing collision-safe read-only (`stat.S_IREAD`) UTF-8 `.txt` files instead of executable `.ps1`.
+- **HTML Report Hardening:** Escaped all `collected_data` keys and values with `html_lib.escape(..., quote=True)` in `generate_super_html()` and added a strict CSP meta tag (`default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none';`).
+
+### Added
+- Adversarial `pytest` suites (`tests/test_validator.py` and `tests/test_report_and_artifacts.py`) replacing untracked root `test_security.py`.
+- GitHub Actions PR/push CI workflow (`.github/workflows/ci.yml`) running `python -m pytest -v` on `windows-latest`.
+- `.gitattributes` to enforce consistent LF/CRLF line endings across platforms.
+
+### Changed
+- Updated `.github/workflows/release.yml` to run `python -m pytest -v` in the runner's Python environment (outside `.build-venv`) before `python build.py`.
+- Bumped `src/version.py` from `1.0.6` to `1.0.7`.
+
 ## [1.0.6] - 2026-12-24
 
 ### Fixed

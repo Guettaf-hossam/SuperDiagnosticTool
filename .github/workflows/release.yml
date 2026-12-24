@@ -49,6 +49,12 @@ jobs:
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Verified release version: $version"
 
+      - name: Run security and unit tests
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements.txt pytest
+          python -m pytest -v
+
       - name: Build application bundle and Windows installer
         shell: pwsh
         run: python build.py
