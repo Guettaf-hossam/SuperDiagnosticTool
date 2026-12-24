@@ -5,6 +5,28 @@ All notable changes to SuperDiagnosticTool will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-24
+
+### Added
+- **Modular Architecture (`src/`):** Split the 1,060-line `super_diagnose_v2.py` monolith into focused modules (`src/collectors/`, `src/rules.py`, `src/redactor.py`, `src/ai/`, `src/actions/`, `src/safety/`, `src/reporting.py`, `src/cli.py`), reducing `super_diagnose_v2.py` to a thin pre-UAC / UAC entrypoint shim with lazy imports.
+- **Declarative 8-Action Registry (`src/actions/`):** Replaced free-form LLM-authored PowerShell execution with 8 pre-audited actions (`flush_dns`, `renew_dhcp_lease`, `clear_temp_files`, `restart_safe_service`, `run_sfc_scan`, `run_dism_restorehealth`, `reset_winsock`, `reset_tcpip_stack`) using a shared binary-mode `Popen` cancellable runner (`shell=False`, explicit per-action timeouts, `utf-16-le` decoding for `sfc.exe`, partial-reset warning handling for `netsh int ip reset`, `reboot_required` banners).
+- **Strict Parameter & Path Containment:** `restart_safe_service` enforces a positive 7-service allowlist (`Spooler`, `WSearch`, `wuauserv`, `bits`, `Dhcp`, `AudioSrv`, `bthserv` — excluding `WinDefend`, `mpssvc`, `EventLog`, and non-stoppable `Dnscache`) with async `sc.exe stop`/poll/`start`. `clear_temp_files` validates `%TEMP%` roots, prunes symlink/reparse directories in-place in `os.walk(..., topdown=True, followlinks=False)` using Python 3.11.9-safe `islink` OR `FILE_ATTRIBUTE_REPARSE_POINT`, and enforces `os.path.commonpath` containment.
+- **Verify-or-Create System Restore Point Gate (`src/safety/restore_point.py`):** Never modifies `SystemRestorePointCreationFrequency`. Converts WMI DMTF `CreationTime` to UTC ISO-8601, checks all `< 24 h` restore points (no `*SuperDiagnostic*` filter), compares pre/post `SequenceNumber` to distinguish `created` vs `verified`, and downgrades `requires_restore_point` actions to read-only `advisory_steps` when System Protection is disabled or unverified.
+- **Outbound PII Redaction & Local Secret Scrubbing (`src/redactor.py`):** Deterministic session-scoped pseudonymization (`<USER_1>`, `<USER_2>+`, `<HOST_1>`, `<UNC_N>`, `<IP_N>`, `<MAC_N>`, `<EMAIL_N>`) on outbound Gemini payloads only, supporting usernames with spaces and non-active profiles while preserving system paths (`Public`, `Default`, `Default User`, `All Users`) and DNS/loopback IPs. `scrub_secrets()` (`<REDACTED_SECRET>`) runs on both outbound payloads and local HTML reports/exception logs.
+- **Structured `google-genai` Integration (`src/ai/`):** Migrated from `google-generativeai` to `google-genai>=3.12.0,<4.0.0` (with `httpx2`/`httpcore2`, `pydantic>=2.0.0`) using a split-field OpenAPI-safe Pydantic schema (`simple_actions` + `service_restart_actions`), `HttpOptions(timeout=30_000)`, `GEMINI_MODEL` override, 2 retries (`2 s`/`4 s`) on transient `429`/`5xx`, and automatic fallback to local rules.
+- **Offline Diagnostics & Low-Overhead Collection:** Added `--offline` CLI flag, interactive `Continue in Offline Mode` prompt option, `evaluate_rules()` with 6 deterministic pure-Python rules (`low_disk_space`, `high_memory_pressure`, `sustained_cpu_saturation`, `network_dns_failure`, `critical_event_errors`, `pending_reboot_detected`), and native `psutil`/`winreg`/`socket` collectors (zero `cmdline`) plus at most 1 batched PowerShell 5.1 UTF-8 JSON call (`UTF8Encoding($false)`, `NoMatchingEventsFound,*` -> `[]`, separate Level `1` vs Level `2` 72 h Event Log queries).
+- **Read-Only Advisory Guard & Rotating Audit Log:** Added `src/safety/advisory_guard.py` (default banner on every LLM `manual_command` + high-severity pattern highlighter) and `src/safety/audit.py` writing append-only UTF-8 JSONL to `%LOCALAPPDATA%\SuperDiagnosticTool\logs\audit.jsonl` via stdlib `RotatingFileHandler` (5 MB max, 3 backups).
+- **Release & CI Hardening:** Added `[InstallDelete]` for `{app}\_internal` in `setup_config.iss` (cleaning stale `v1.0.7` DLLs on upgrade), enforced `<= 40 MB` installer ceiling (`MAX_INSTALLER_BYTES`) in `scripts/verify_release.py`, added `python -m src.selftest` to `.github/workflows/ci.yml`, and added offline `DiagnosticResponse.model_json_schema()` + `certifi.where()` checks to `src/selftest.py`.
+
+### Changed
+- **HTML Reporting (`src/reporting.py`):** Zero raw LLM HTML (`html.escape(..., quote=True)` on all fields, strict CSP meta tag, privacy notice banner, `src.version.__version__` footer, removed legacy `.replace('"', '')` artifact).
+- **Credential Vault (`src/security/credential_vault.py`):** `migrate_from_file()` validates legacy keys before storing, refuses to overwrite an existing valid vault key, and logs a loud security warning if plaintext cleanup fails.
+- **Build Pipeline (`build.py`):** Switched PyInstaller bundling to `google.genai`, `pydantic_core`, `pydantic`, `httpx2`, `httpcore2`, `anyio._backends._asyncio`, and `certifi`, dropping `grpc`/`proto`, with stale `google-generativeai` cleanup in reused `.build-venv`.
+- **Documentation:** Updated `README.md`, `SECURITY.md`, and `TRUST_GUIDE.md` for `v1.1.0` and removed stale `gemini.key`, `setup_trust.ps1`, and `dist\SuperDiagnosticTool.exe` guidance.
+
+### Removed
+- Atomically retired `src/safety/validator.py` (`ScriptValidator`, `CriticalPathInterceptor`), `src/safety/sandbox.py`, `src/safety/dry_run.py`, `src/safety/enhanced_monitoring.py`, `src/safety/knowledge_base.py`, `_save_readonly_script()`, unused legacy `RestorePointManager` methods, and `tests/test_validator.py`.
+
 ## [1.0.7] - 2026-12-24
 
 ### Security

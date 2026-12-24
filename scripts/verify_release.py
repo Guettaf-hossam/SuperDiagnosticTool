@@ -4,7 +4,7 @@ Checks:
 1. --version matches src/version.py (and GITHUB_REF_NAME == v<version> if set).
 2. release_installer/ contains ONLY SuperDiagnosticTool_Setup_v<version>.exe
    (and optionally SHA256SUMS.txt). Blocks raw binaries and _internal folders.
-3. Installer size > 5 MB and contains the Inno Setup binary signature.
+3. Installer size > 5 MB and <= 40 MB, and contains the Inno Setup binary signature.
 4. PE ProductVersion / FileVersion metadata matches <version>.
 5. Computes SHA256, writes release_installer/SHA256SUMS.txt, and verifies readback.
 6. With --install-test: performs a silent /CURRENTUSER install into a temp dir,
@@ -34,6 +34,7 @@ VERSION_FILE = os.path.join(ROOT_DIR, "src", "version.py")
 ISS_FILE = os.path.join(ROOT_DIR, "setup_config.iss")
 RELEASE_DIR = os.path.join(ROOT_DIR, "release_installer")
 MIN_INSTALLER_BYTES = 5 * 1024 * 1024
+MAX_INSTALLER_BYTES = 40 * 1024 * 1024
 
 
 def ok(msg: str) -> None:
@@ -400,6 +401,13 @@ def main() -> int:
     size_mb = size_bytes / (1024 * 1024)
     if size_bytes <= MIN_INSTALLER_BYTES:
         msg = f"Installer too small ({size_bytes:,} bytes; expected > {MIN_INSTALLER_BYTES:,})"
+        fail(msg)
+        failures.append(msg)
+    elif size_bytes > MAX_INSTALLER_BYTES:
+        msg = (
+            f"Installer exceeds 40 MB ceiling "
+            f"({size_bytes:,} bytes / {size_mb:.2f} MB > {MAX_INSTALLER_BYTES:,})"
+        )
         fail(msg)
         failures.append(msg)
     else:

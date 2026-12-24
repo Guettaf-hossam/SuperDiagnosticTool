@@ -26,3 +26,7 @@ jobs:
       - name: Run security and unit tests
         shell: pwsh
         run: python -m pytest -v
+
+      - name: Run runtime self-test
+        shell: pwsh
+        run: python -m src.selftest

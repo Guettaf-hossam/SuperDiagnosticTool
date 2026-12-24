@@ -1,39 +1,38 @@
-#  How to Fix "Unknown Publisher" Warning
+# How to Verify & Handle "Unknown Publisher" Warnings
 
-Since this is a free, open-source tool, it doesn't have a $300/year corporate digital signature. However, you can make it trusted and safe.
+Because SuperDiagnosticTool is a free, open-source project without a paid commercial code-signing certificate, Windows SmartScreen may display an **"Unknown Publisher"** prompt on first launch.
 
-##  Option 1: Fast Fix (For You)
-When you see the **"Windows protected your PC"** popup:
+## Step 1: Verify Download Integrity (Recommended)
+
+Always download only the official Inno Setup installer (`SuperDiagnosticTool_Setup_v<version>.exe`) and `SHA256SUMS.txt` from the [GitHub Releases](https://github.com/Guettaf-hossam/SuperDiagnosticTool/releases) page, then verify the SHA256 hash in PowerShell:
+
+```powershell
+Get-FileHash .\SuperDiagnosticTool_Setup_v1.1.0.exe -Algorithm SHA256
+```
+
+Confirm the printed hash matches the entry in `SHA256SUMS.txt`. Never run or trust raw standalone PyInstaller binaries from third-party mirrors.
+
+## Step 2: Proceed Past SmartScreen (Local Run)
+
+When you see the **"Windows protected your PC"** popup after verifying the checksum:
 1. Click **"More info"**.
 2. Click **"Run anyway"**.
-3. Windows will remember this choice for this specific file.
+3. Run the installer to install SuperDiagnosticTool and register the Start Menu shortcuts (**Super Diagnostic Tool**, **Open Diagnostic Reports**, **Uninstall Super Diagnostic Tool**).
 
-##  Option 2: Establish Global Trust (Recommended)
-To permanently stop this warning for **everyone** who downloads your tool, follow these steps:
+## Step 3: Submit to Microsoft (Global SmartScreen Reputation)
 
-### Step 1: Sign the Executable (Local Trust)
-We have included a script to digitally sign the app with your name ("Hossam Guettaf - Open Source").
-1. Open PowerShell as **Administrator**.
-2. Run the trust setup script:
-   ```powershell
-   .\setup_trust.ps1
-   ```
-3. This will:
-   - Create a self-signed certificate.
-   - Sign `dist\SuperDiagnosticTool.exe`.
-   - Install the certificate locally so your PC trusts it.
-
-### Step 2: Submit to Microsoft (Global Trust)
-This is the **most important** step. Microsoft provides a free service to analyze software and remove the SmartScreen warning.
+To help reduce false-positive SmartScreen warnings for all users, you can submit the official installer to Microsoft Security Intelligence:
 
 1. Go to: **[Microsoft Security Intelligence - Submit a File](https://www.microsoft.com/en-us/wdsi/filesubmission)**
-2. Select **"Home customer"** (no login required) or **"Software developer"** (requires Microsoft account, better for tracking).
-3. Upload your signed `SuperDiagnosticTool.exe`.
-4. Select **"Incorrectly detected as malware/malicious"** (since SmartScreen is blocking it).
-5. In comments, write:
-   > "This is an open-source system diagnostic tool for students. It is false-positive blocked by SmartScreen. Please analyze and whitelist."
-6. **Wait:** Microsoft usually analyzes files within 2-24 hours. Once cleared, the "Unknown Publisher" warning will disappear for **everyone options** worldwide.
+2. Select **"Software developer"** (recommended for tracking) or **"Home customer"**.
+3. Upload `SuperDiagnosticTool_Setup_v<version>.exe`.
+4. Select **"Incorrectly detected as malware/malicious"**.
+5. Add a note such as:
+   > "Open-source Windows diagnostic tool built from public source on GitHub (https://github.com/Guettaf-hossam/SuperDiagnosticTool). Please analyze and remove false-positive SmartScreen warning."
+6. Microsoft typically completes review within 2–24 hours.
 
-##  Notes
-- **Re-submission:** If you release a new version (v1.0.5, etc.), the file hash changes. You may need to submit the new `.exe` to Microsoft again.
- - **Open Source Transparency:** Your code is open on GitHub. This is your best proof of safety!
+## Notes
+
+- **Per-release hashes:** Every new release produces a new installer hash and updated `SHA256SUMS.txt`.
+- **Preserved user data:** Upgrades and uninstalls remove `{app}` (and clean stale `{app}\_internal` binaries on upgrade) while preserving `%LOCALAPPDATA%\SuperDiagnosticTool\AI_Reports` and `%LOCALAPPDATA%\SuperDiagnosticTool\logs`.
+- **Source transparency:** You can inspect the full codebase and build the installer yourself with `python build.py` and `python scripts\verify_release.py --version 1.1.0 --install-test`.
