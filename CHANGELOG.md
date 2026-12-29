@@ -5,6 +5,14 @@ All notable changes to SuperDiagnosticTool will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-29
+
+### Fixed
+- **Gemini API Key Validation (`src/security/credential_vault.py`, `src/cli.py`):** Removed the hardcoded `AIza` prefix requirement that rejected Google AI Studio's new `AQ.` Auth Keys (introduced May 2026). Added `CredentialVault.normalize_api_key()` to cleanly strip whitespace, invisible BOM/zero-width chars, surrounding quotes, and pasted `GEMINI_API_KEY=` / `GOOGLE_API_KEY=` prefixes; validates printable ASCII keys of length 20–512 without spaces.
+- **Secret Scrubbing (`src/redactor.py`):** Added `AQ.` Auth Key scrubbing alongside legacy `AIza` keys so surfaced errors and HTML reports never leak new-format Gemini keys.
+- **401 Activation Hint (`src/ai/gemini_client.py`):** Added a concise hint on HTTP `401` responses noting that newly generated `AQ.` keys may take ~60 seconds to activate.
+- **Environment Variable Fallback (`src/cli.py`):** Added `GOOGLE_API_KEY` env var fallback alongside `GEMINI_API_KEY`.
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

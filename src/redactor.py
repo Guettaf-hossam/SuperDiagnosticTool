@@ -16,13 +16,14 @@ _REDACTED_SECRET = "<REDACTED_SECRET>"
 
 _SECRET_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"AIza[0-9A-Za-z\-_]{35,}"),
+    re.compile(r"\bAQ\.[0-9A-Za-z\-_.]{20,}"),
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9\-._~+/]+=*"),
     re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    re.compile(
-        r"(?i)(\b(?:password|passwd|pwd|token|secret|api_key|client_secret)\b\s*[:=]\s*)"
-        r"([\"']?)([^\s\"',;&}]+)(\2)"
-    ),
+)
+_KV_SECRET_PATTERN: re.Pattern[str] = re.compile(
+    r"(?i)(\b(?:password|passwd|pwd|token|secret|api_key|client_secret)\b\s*[:=]\s*)"
+    r"([\"']?)([^\s\"',;&}]+)(\2)"
 )
 
 _PRESERVED_PROFILES: FrozenSet[str] = frozenset({
@@ -91,11 +92,12 @@ def scrub_secrets(text: str) -> str:
     if not text:
         return text
     out = text
-    for idx, pat in enumerate(_SECRET_PATTERNS):
-        if idx == 4:
-            out = pat.sub(lambda m: f"{m.group(1)}{m.group(2)}{_REDACTED_SECRET}{m.group(4)}", out)
-        else:
-            out = pat.sub(lambda _m: _REDACTED_SECRET, out)
+    for pat in _SECRET_PATTERNS:
+        out = pat.sub(lambda _m: _REDACTED_SECRET, out)
+    out = _KV_SECRET_PATTERN.sub(
+        lambda m: f"{m.group(1)}{m.group(2)}{_REDACTED_SECRET}{m.group(4)}",
+        out,
+    )
     return out
 
 

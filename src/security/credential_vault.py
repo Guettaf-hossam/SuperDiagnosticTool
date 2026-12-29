@@ -4,8 +4,9 @@ Binds credentials to the local Windows user account via Windows Credential
 Manager. Replaces plaintext file-based key storage with OS-level encryption.
 """
 
-import os
 import logging
+import os
+import re
 from typing import Optional
 
 import keyring
@@ -14,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 _SERVICE_NAME = "SuperDiagnosticTool"
 _KEY_ALIAS = "gemini_api_key"
+_ENV_ASSIGN_PREFIX_RE = re.compile(r"^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY)\s*=\s*", re.IGNORECASE)
 
 
 class CredentialVault:
@@ -71,12 +73,26 @@ class CredentialVault:
             return False
 
     @staticmethod
-    def is_valid_api_key(api_key: Optional[str]) -> bool:
-        """Check basic structural validity for a Gemini API key."""
+    def normalize_api_key(api_key: Optional[str]) -> str:
+        """Strip whitespace, invisible characters, quotes, and env-var prefixes."""
         if not api_key:
-            return False
-        clean_key = api_key.strip()
-        return clean_key.startswith("AIza") and len(clean_key) >= 35
+            return ""
+        cleaned = api_key.replace("\ufeff", "").replace("\u200b", "").strip()
+        if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
+            cleaned = cleaned[1:-1].strip()
+        cleaned = _ENV_ASSIGN_PREFIX_RE.sub("", cleaned).strip()
+        if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
+            cleaned = cleaned[1:-1].strip()
+        return cleaned
+
+    @staticmethod
+    def is_valid_api_key(api_key: Optional[str]) -> bool:
+        """Check basic structural validity for a Gemini API key without prefix lock-in.
+
+        Supports both Google AI Studio ``AQ.`` Auth Keys and legacy ``AIza`` keys.
+        """
+        clean_key = CredentialVault.normalize_api_key(api_key)
+        return 20 <= len(clean_key) <= 512 and all(33 <= ord(ch) <= 126 for ch in clean_key)
 
     @staticmethod
     def migrate_from_file(key_file_path: str) -> bool:
@@ -104,7 +120,7 @@ class CredentialVault:
 
         try:
             with open(key_file_path, "r", encoding="utf-8") as fh:
-                legacy_key = fh.read().strip()
+                legacy_key = CredentialVault.normalize_api_key(fh.read())
         except OSError as exc:
             logger.warning("Could not read legacy key file: %s", exc)
             return False

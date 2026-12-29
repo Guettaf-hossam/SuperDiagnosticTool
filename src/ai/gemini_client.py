@@ -147,7 +147,10 @@ def analyze_with_gemini(
                 time.sleep(_RETRY_BACKOFF_SECONDS[attempt])
                 continue
             code = getattr(exc, "code", "API")
-            return FallbackResult(reason=f"Gemini API error ({code}): {scrub_secrets(str(exc))}")
+            hint = ""
+            if code == 401:
+                hint = " (If this is a newly created AQ. key, wait ~60s for activation and retry.)"
+            return FallbackResult(reason=f"Gemini API error ({code}): {scrub_secrets(str(exc))}{hint}")
         except (ValidationError, ValueError, json.JSONDecodeError) as exc:
             return FallbackResult(
                 reason=f"Gemini returned invalid structured output: {scrub_secrets(str(exc))}"

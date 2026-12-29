@@ -237,3 +237,32 @@ def test_credential_vault_migrate_guards(tmp_path):
          patch("src.security.credential_vault.logger.warning") as mock_warn:
         assert CredentialVault.migrate_from_file(str(key_file)) is True
     assert any("SECURITY WARNING" in str(c) for c in mock_warn.call_args_list)
+
+
+def test_credential_vault_accepts_aq_and_legacy_keys_and_normalizes_pastes():
+    aq_key = "AQ." + "Ab12_Cd34." * 4
+    legacy_key = "AIza" + "B" * 35
+
+    assert CredentialVault.is_valid_api_key(aq_key) is True
+    assert CredentialVault.is_valid_api_key(legacy_key) is True
+    assert CredentialVault.normalize_api_key(f'GEMINI_API_KEY="{aq_key}"') == aq_key
+    assert CredentialVault.normalize_api_key(f"  \ufeff'{aq_key}'\u200b  ") == aq_key
+    assert CredentialVault.is_valid_api_key(f'GOOGLE_API_KEY={aq_key}') is True
+    assert CredentialVault.is_valid_api_key("short") is False
+    assert CredentialVault.is_valid_api_key("AQ.has space inside key value 123456") is False
+
+
+def test_resolve_api_key_accepts_pasted_aq_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    aq_key = "AQ." + "Xy98_Zw76." * 4
+
+    with patch("src.cli._legacy_key_paths", return_value=()), \
+         patch.object(CredentialVault, "retrieve", return_value=None), \
+         patch.object(CredentialVault, "store", return_value=True) as mock_store, \
+         patch("src.cli.Prompt.ask", return_value="1"), \
+         patch("builtins.input", return_value=f'GEMINI_API_KEY="{aq_key}"'):
+        resolved = cli._resolve_api_key()
+
+    assert resolved == aq_key
+    mock_store.assert_called_once_with(aq_key)

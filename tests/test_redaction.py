@@ -7,17 +7,19 @@ from src.redactor import redact_payload, scrub_secrets
 
 def test_scrub_secrets_redacts_keys_tokens_and_kv_pairs():
     fake_gemini = "AIza" + "Ab12_Cd34-" * 4
+    fake_aq = "AQ." + "Xy98_Zw76." * 4
     raw = (
-        f"key={fake_gemini} Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abcdef123456.xyz789012345 "
+        f"key={fake_gemini} newkey={fake_aq} Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abcdef123456.xyz789012345 "
         "aws=AKIAIOSFODNN7EXAMPLE password=SuperSecret! token='tok123' api_key=\"k999\""
     )
     scrubbed = scrub_secrets(raw)
     assert fake_gemini not in scrubbed
+    assert fake_aq not in scrubbed
     assert "AKIAIOSFODNN7EXAMPLE" not in scrubbed
     assert "SuperSecret!" not in scrubbed
     assert "tok123" not in scrubbed
     assert "k999" not in scrubbed
-    assert scrubbed.count("<REDACTED_SECRET>") >= 5
+    assert scrubbed.count("<REDACTED_SECRET>") >= 6
 
 
 def test_redact_payload_handles_spaces_other_profiles_and_preserves_system_paths():

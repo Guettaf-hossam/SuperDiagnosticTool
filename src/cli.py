@@ -67,11 +67,12 @@ def _legacy_key_paths() -> Tuple[str, str]:
 
 def _resolve_api_key() -> Optional[str]:
     """Resolve Gemini API key or return ``None`` if user chooses Offline Mode."""
-    env_key = os.getenv("GEMINI_API_KEY")
-    if env_key and CredentialVault.is_valid_api_key(env_key):
-        return env_key.strip()
-    if env_key:
-        console.print("[bold red]GEMINI_API_KEY env var is invalid.[/bold red]")
+    env_key_raw = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    env_key = CredentialVault.normalize_api_key(env_key_raw)
+    if env_key_raw and CredentialVault.is_valid_api_key(env_key):
+        return env_key
+    if env_key_raw:
+        console.print("[bold red]GEMINI_API_KEY/GOOGLE_API_KEY env var is invalid.[/bold red]")
 
     for legacy_path in _legacy_key_paths():
         if os.path.isfile(legacy_path):
@@ -79,7 +80,7 @@ def _resolve_api_key() -> Optional[str]:
             if CredentialVault.migrate_from_file(legacy_path):
                 console.print("[green][OK] Key migrated to Windows Credential Manager.[/green]")
 
-    vault_key = CredentialVault.retrieve()
+    vault_key = CredentialVault.normalize_api_key(CredentialVault.retrieve())
     if vault_key and CredentialVault.is_valid_api_key(vault_key):
         console.print(f"[dim][OK] Loaded API key from secure vault ({len(vault_key)} chars)[/dim]")
         return vault_key
@@ -92,19 +93,23 @@ def _resolve_api_key() -> Optional[str]:
         return None
 
     while True:
-        console.print("\n[bold cyan]Enter Google Gemini API Key (or press Enter to switch offline):[/bold cyan]")
-        raw = input("> ").strip()
-        if not raw:
+        console.print(
+            "\n[bold cyan]Paste your Google Gemini API Key (AQ.... or AIza..., "
+            "or press Enter to switch offline):[/bold cyan]"
+        )
+        raw = input("> ")
+        cleaned = CredentialVault.normalize_api_key(raw)
+        if not cleaned:
             return None
-        if CredentialVault.is_valid_api_key(raw):
-            if CredentialVault.store(raw):
+        if CredentialVault.is_valid_api_key(cleaned):
+            if CredentialVault.store(cleaned):
                 console.print("[bold green][OK] Key accepted and stored in secure vault.[/bold green]")
             else:
                 console.print("[yellow][WARN] Vault write failed. Key accepted for this session only.[/yellow]")
-            return raw
+            return cleaned
         console.print(
-            f"[bold red][FAIL] Invalid key ({len(raw)} chars). "
-            "Must start with 'AIza' and be at least 35 characters.[/bold red]"
+            f"[bold red][FAIL] Invalid key ({len(cleaned)} chars). "
+            "Paste a valid Gemini API key (at least 20 printable characters, no spaces).[/bold red]"
         )
 
 
